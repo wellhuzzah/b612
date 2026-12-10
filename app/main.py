@@ -12,9 +12,8 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app import art, auth, backup, db, events
+from app import art, auth, backup, db, events, passkeys
 from app.config import Settings
-from app.security import Throttle
 
 log = logging.getLogger("babylog")
 
@@ -52,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if settings.api_docs else None,
     )
     app.state.settings = settings
-    app.state.login_throttle = Throttle(auth.FAILURES_ALLOWED, auth.FAILURE_WINDOW)
+    app.state.passkey_flows = passkeys.Flows()
 
     # No CORS middleware: the page calls /api on its own origin, so a cross-origin call is never
     # legitimate. The session cookie is SameSite=Strict already; refusing a write whose Origin is
@@ -71,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     app.include_router(auth.router)
+    app.include_router(passkeys.router)
     app.include_router(events.router)
     app.include_router(art.router)
 

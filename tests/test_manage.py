@@ -47,3 +47,33 @@ def test_admin_menu_lists_and_signs_out_a_phone(client, settings, monkeypatch, c
     assert "Pick one of the options listed." in out
     assert session_count(settings) == 0
     assert len(list((tmp_path / "backups").glob("babylog_*.db"))) == 1
+
+
+def test_unlock_and_remove_passkey_from_the_server(client, settings, monkeypatch, capsys):
+    from app import guard
+    from tests.test_passkeys import add_passkey, alerts
+
+    alerts(monkeypatch)
+    monkeypatch.setenv("BABYLOG_DB", str(settings.db_path))
+    add_user(settings, "ab", "AB")
+    assert sign_in(client, "ab").status_code == 200
+    _, listed = add_passkey(client, settings)
+    conn = db.connect(settings.db_path)
+    try:
+        with conn:
+            conn.execute("UPDATE users SET locked_until = '2999-01-01T00:00:00Z'")
+    finally:
+        conn.close()
+
+    assert manage.main(["list-users"]) == 0
+    out = capsys.readouterr().out
+    assert "PASSWORD SIGN-IN LOCKED" in out and "passkey in Bitwarden" in out
+    assert manage.main(["unlock", "ab"]) == 0
+    assert manage.main(["remove-passkey", listed["id"]]) == 0
+    assert manage.main(["remove-passkey", listed["id"]]) == 1
+    conn = db.connect(settings.db_path)
+    try:
+        assert guard.locked_until(conn.execute("SELECT locked_until FROM users").fetchone()) is None
+        assert conn.execute("SELECT COUNT(*) FROM passkeys").fetchone()[0] == 0
+    finally:
+        conn.close()

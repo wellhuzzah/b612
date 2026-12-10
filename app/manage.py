@@ -6,6 +6,10 @@
     venv\\Scripts\\python.exe -m app.manage list-users
     venv\\Scripts\\python.exe -m app.manage sign-out <username>      (every phone; e.g. a lost phone)
     venv\\Scripts\\python.exe -m app.manage sign-out-phone <id>      (one phone; ids from list-users)
+    venv\\Scripts\\python.exe -m app.manage unlock <username>        (after wrong codes locked it)
+    venv\\Scripts\\python.exe -m app.manage remove-passkey <id>      (ids from list-users)
+    venv\\Scripts\\python.exe -m app.manage notify-setup             (show the ntfy topic to subscribe to)
+    venv\\Scripts\\python.exe -m app.manage notify-test
     venv\\Scripts\\python.exe -m app.manage backup [--dir <folder>]
     venv\\Scripts\\python.exe -m app.manage export <file>          (entries as plain text; app/archive.py)
     venv\\Scripts\\python.exe -m app.manage import <file>          (restore entries from an export)
@@ -20,7 +24,8 @@ import getpass
 import sys
 from pathlib import Path
 
-from app import archive, backup, db, security
+from app import archive, backup, db, guard, notify, security
+from app.config import ENV_FILE
 from app.auth import SESSION_ID_LEN as PHONE_ID_LEN, device_name  # the same short phone id the app's Settings shows
 from app.config import Settings
 
@@ -31,6 +36,11 @@ def local_time(text: str | None) -> str:
     if not text:
         return "never"
     return db.from_text(text).astimezone().strftime("%b %d, %I:%M %p").replace(" 0", " ")
+
+
+def passkeys(conn, user_id: int) -> list[dict]:
+    rows = conn.execute("SELECT id, name, created_at, last_used_at FROM passkeys WHERE user_id = ? ORDER BY created_at", (user_id,)).fetchall()
+    return [{"id": r["id"], "name": r["name"], "added": local_time(r["created_at"]), "last_used": local_time(r["last_used_at"])} for r in rows]
 
 
 def phones(conn, user_id: int) -> list[dict]:
@@ -83,6 +93,28 @@ def _enroll(username: str) -> str:
         print("That code doesn't match. Check the phone's clock is set automatically, and try the next code.")
 
 
+def _notify_setup(settings) -> int:
+    """Make a topic if there isn't one, then show how to subscribe. Shown only here, on this machine."""
+    topic = settings.ntfy_topic
+    if not topic:
+        import secrets
+
+        topic = "b612-" + secrets.token_urlsafe(18).replace("_", "x").replace("-", "x")
+        lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+        lines = [ln for ln in lines if not ln.strip().startswith("BABYLOG_NTFY_TOPIC=")]
+        ENV_FILE.write_text("\n".join(lines + [f"BABYLOG_NTFY_TOPIC={topic}"]) + "\n", encoding="utf-8")
+        print(f"Made a new topic and saved it in {ENV_FILE}. Restart the service so it uses it: Restart-Service b612")
+        print("(If .env is new, lock it down: see the README's Alerts section.)\n")
+    print("To get alerts on a phone:")
+    print("  1. Install the ntfy app (App Store or Google Play; it's free).")
+    print("  2. Tap + (Subscribe to topic) and enter this topic name exactly:")
+    print(f"\n       {topic}\n")
+    print(f"     Leave the server as {settings.ntfy_server}.")
+    print("  3. Allow notifications when it asks. Then send a test from the admin menu.")
+    print("\nKeep the topic name private: anyone who has it can read the alerts.")
+    return 0
+
+
 def _push_archive(conn, repo: Path, ping_url: str | None) -> int:
     """One line per run in logs/archive.log; exit 1 on failure so the scheduled task shows it."""
     log_file = Path(__file__).resolve().parent.parent / "logs" / "archive.log"
@@ -116,6 +148,12 @@ def main(argv: list[str] | None = None) -> int:
     out.add_argument("username")
     one = sub.add_parser("sign-out-phone", help="sign out one phone, by the id list-users shows")
     one.add_argument("id")
+    un = sub.add_parser("unlock", help="allow password sign-in again after wrong codes locked it")
+    un.add_argument("username")
+    rp = sub.add_parser("remove-passkey", help="remove a passkey, by the id list-users shows")
+    rp.add_argument("id")
+    sub.add_parser("notify-setup", help="make the ntfy topic if needed and show how to subscribe")
+    sub.add_parser("notify-test", help="send a test alert")
     bk = sub.add_parser("backup", help="copy the database now")
     bk.add_argument("--dir", help="where to put the copy (default: BABYLOG_BACKUP_DIR)")
     ex = sub.add_parser("export", help="write the entries to a text file (no accounts or secrets)")
@@ -169,16 +207,20 @@ def main(argv: list[str] | None = None) -> int:
 
         elif args.command == "list-users":
             rows = conn.execute(
-                "SELECT id, username, display_name, totp_secret IS NOT NULL AS two_step FROM users ORDER BY id"
+                "SELECT id, username, display_name, totp_secret IS NOT NULL AS two_step, locked_until FROM users ORDER BY id"
             ).fetchall()
             if not rows:
                 print("No accounts yet. Make one with add-user.")
             for r in rows:
                 two_step = "two-step on" if r["two_step"] else "NO TWO-STEP: can't sign in"
+                lock = guard.locked_until(r)
+                locked = f", PASSWORD SIGN-IN LOCKED until {local_time(lock)}" if lock else ""
                 signed_in = phones(conn, r["id"])
-                print(f"{r['username']} ({r['display_name']}), {two_step}, signed in on {len(signed_in)} phone(s)")
+                print(f"{r['username']} ({r['display_name']}), {two_step}{locked}, signed in on {len(signed_in)} phone(s)")
                 for ph in signed_in:
                     print(f"    {ph['id']}  {ph['device']:<26} signed in {ph['signed_in']}, last used {ph['last_used']}")
+                for pk in passkeys(conn, r["id"]):
+                    print(f"    passkey in {pk['name']}, added {pk['added']}, last used {pk['last_used']}  id {pk['id']}")
 
         elif args.command == "sign-out":
             row = conn.execute("SELECT id FROM users WHERE username = ?", (args.username,)).fetchone()
@@ -198,6 +240,31 @@ def main(argv: list[str] | None = None) -> int:
                 count = conn.execute("DELETE FROM sessions WHERE substr(token_hash, 1, ?) = ?", (PHONE_ID_LEN, phone_id)).rowcount
             print("Signed that phone out." if count else "No phone with that id is signed in.")
             return 0 if count else 1
+
+        elif args.command == "unlock":
+            row = conn.execute("SELECT id FROM users WHERE username = ?", (args.username,)).fetchone()
+            if row is None:
+                print(f"No account called {args.username}.")
+                return 1
+            guard.unlock(conn, row["id"])
+            guard.clear(conn, "user:" + args.username.lower())
+            print(f"{args.username} can sign in with a password again. If you didn't cause the lock, change the password too.")
+
+        elif args.command == "remove-passkey":
+            with conn:
+                count = conn.execute("DELETE FROM passkeys WHERE id = ?", (args.id.strip(),)).rowcount
+            print("Passkey removed. Also delete it from the phone or password manager." if count else "No passkey with that id.")
+            return 0 if count else 1
+
+        elif args.command == "notify-setup":
+            return _notify_setup(settings)
+
+        elif args.command == "notify-test":
+            if not settings.ntfy_topic:
+                print("Alerts are off: run notify-setup first.")
+                return 1
+            notify.send(settings, "B-612 test", "Alerts from B-612 reach this phone.", tags="white_check_mark", wait=True)
+            print("Sent. It should show up in the ntfy app within a few seconds.")
 
         elif args.command == "backup":
             dest = Path(args.dir) if args.dir else settings.backup_dir

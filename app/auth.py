@@ -10,15 +10,12 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 
-from app import db, security
+from app import db, guard, notify, security
 from app.deps import clear_session_cookie, current_user, get_db, set_session_cookie
 
 log = logging.getLogger("babylog")
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Failed sign-ins allowed per client address, and per username, in any 15 minutes
-FAILURES_ALLOWED = 10
-FAILURE_WINDOW = 15 * 60
 # One message for every failure, so it never says which part was wrong
 REFUSED = "That username, password and code don't match."
 
@@ -40,54 +37,102 @@ class LoginIn(BaseModel):
     code: str = Field(default="", max_length=12)
 
 
+def client_ip(request: Request) -> str:
+    # Caddy sets the real address; uvicorn trusts that header only from 127.0.0.1
+    return request.client.host if request.client else "unknown"
+
+
+def refuse_if_throttled(conn, *keys: str) -> None:
+    wait = max(guard.retry_after(conn, k) for k in keys)
+    if wait:
+        raise HTTPException(429, "Too many tries. Wait a while and try again.", headers={"Retry-After": str(wait)})
+
+
+def start_session(conn, request: Request, response: Response, row, how: str) -> dict:
+    """Sign `row`'s account in on this phone (the caller has checked everything), and say so."""
+    token = security.new_token()
+    now = db.to_text(db.utc_now())
+    agent = (request.headers.get("user-agent") or "")[:300]
+    with conn:
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, user_agent) VALUES (?, ?, ?, ?, ?)",
+            (security.token_hash(token), row["id"], now, now, agent),
+        )
+    guard.signed_in(conn, row["id"])
+    guard.clear(conn, "user:" + row["username"].lower())
+    settings = request.app.state.settings
+    set_session_cookie(response, settings, token)
+    device, ip = device_name(agent), client_ip(request)
+    log.info("%s signed in %s from %s (%s)", row["username"], how, ip, device)
+    notify.send(settings, f"{row['display_name']} signed in", f"New sign-in {how} on {device}, from {ip}.", tags="key")
+    return {"user": {"id": row["id"], "username": row["username"], "name": row["display_name"]}}
+
+
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, conn=Depends(get_db)):
-    state = request.app.state
+    settings = request.app.state.settings
     username = body.username.strip()
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     ip_key, user_key = "ip:" + ip, "user:" + username.lower()
-
-    wait = max(state.login_throttle.retry_after(ip_key), state.login_throttle.retry_after(user_key))
-    if wait:
-        raise HTTPException(
-            429, "Too many tries. Wait a few minutes and try again.", headers={"Retry-After": str(wait)}
-        )
+    refuse_if_throttled(conn, ip_key, user_key)
 
     row = conn.execute(
-        """SELECT id, username, display_name, password_hash, totp_secret, totp_last_step
+        """SELECT id, username, display_name, password_hash, totp_secret, totp_last_step, locked_until
            FROM users WHERE username = ?""",
         (username,),
     ).fetchone()
     password_ok = security.verify_password(body.password, row["password_hash"] if row else _dummy())
+    locked = guard.locked_until(row) if row is not None else None
     step = None
-    if row is not None and password_ok and row["totp_secret"]:
+    if row is not None and password_ok and row["totp_secret"] and not locked:
         step = security.totp_match(row["totp_secret"], body.code, row["totp_last_step"])
+
     if step is None:
-        state.login_throttle.fail(ip_key)
-        state.login_throttle.fail(user_key)
-        reason = "unknown user" if row is None else "wrong password" if not password_ok else "no two-step setup" if not row["totp_secret"] else "wrong or reused code"
+        guard.fail(conn, ip_key)
+        daily_cap = guard.fail(conn, user_key)
+        if row is None:
+            reason = "unknown user"
+        elif locked:
+            reason = f"account locked until {locked}"
+        elif not password_ok:
+            reason = "wrong password"
+        elif not row["totp_secret"]:
+            reason = "no two-step setup"
+        else:
+            reason = "right password, wrong or reused code"
+            lock = guard.code_strike(conn, row["id"])
+            if lock:
+                reason += "; account now locked"
+                notify.send(
+                    settings,
+                    f"{row['display_name']}'s sign-in locked",
+                    f"Someone entered the right password for {row['username']} but a wrong code "
+                    f"{guard.CODE_STRIKES} times (last from {ip}). Password sign-in is off for "
+                    f"{guard.LOCK_HOURS} hours; passkeys still work. Change the password with admin.cmd.",
+                    priority=notify.HIGH,
+                    tags="rotating_light",
+                )
+        if daily_cap and row is not None:
+            notify.send(
+                settings,
+                f"Sign-in paused for {row['display_name']}",
+                f"{guard.LIMITS[-1][0]} failed sign-ins for {row['username']} in 24 hours (last from {ip}). "
+                "Sign-in with a password waits until they age out; passkeys still work.",
+                priority=notify.HIGH,
+                tags="warning",
+            )
         log.warning("failed sign-in for %r from %s: %s", username[:64], ip, reason)
         raise HTTPException(401, REFUSED)
 
-    state.login_throttle.clear(user_key)
-    token = security.new_token()
-    now = db.to_text(db.utc_now())
     with conn:
         # the guard on the step makes a code good for one sign-in only, even if two arrive at once
         claimed = conn.execute(
             "UPDATE users SET totp_last_step = ? WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)",
             (step, row["id"], step),
         ).rowcount
-        if not claimed:
-            raise HTTPException(401, REFUSED)
-        conn.execute(
-            """INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, user_agent)
-               VALUES (?, ?, ?, ?, ?)""",
-            (security.token_hash(token), row["id"], now, now, (request.headers.get("user-agent") or "")[:300]),
-        )
-    set_session_cookie(response, state.settings, token)
-    log.info("%s signed in from %s (%s)", row["username"], ip, device_name(request.headers.get("user-agent") or ""))
-    return {"user": {"id": row["id"], "username": row["username"], "name": row["display_name"]}}
+    if not claimed:
+        raise HTTPException(401, REFUSED)
+    return start_session(conn, request, response, row, "with password and code")
 
 
 @router.post("/logout", status_code=204)

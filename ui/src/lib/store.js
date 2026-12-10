@@ -4,6 +4,13 @@
 // sent in order. Every change is a PUT or DELETE of one event by its id, so sending one twice is
 // harmless: when the connection drops, the queue keeps the change and tries again later. The
 // queue and the last two days of entries are kept on the phone, so the app opens with no signal.
+import {
+	browserSupportsWebAuthn,
+	browserSupportsWebAuthnAutofill,
+	startAuthentication,
+	startRegistration,
+	WebAuthnAbortService,
+} from '@simplewebauthn/browser'
 import { useSyncExternalStore } from 'react'
 import { DAY, iso, t } from './time'
 
@@ -247,11 +254,47 @@ export async function refresh() {
 
 // --- account ------------------------------------------------------------------------------
 
-export async function login(username, password, code) {
-	const { user } = await api('POST', '/auth/login', { username, password, code })
+async function signedIn(user) {
 	if (state.user && state.user.id !== user.id) set({ pending: [], events: {} }) // a different person
 	set({ user, phase: 'ready' })
 	await refresh()
+}
+
+export async function login(username, password, code) {
+	const { user } = await api('POST', '/auth/login', { username, password, code })
+	await signedIn(user)
+}
+
+// --- passkeys ---------------------------------------------------------------------------------
+
+export const passkeysSupported = () => browserSupportsWebAuthn()
+export const passkeyAutofillSupported = () => browserSupportsWebAuthnAutofill()
+export const cancelPasskey = () => WebAuthnAbortService.cancelCeremony()
+
+/** True when someone closed the Face ID / passkey prompt: not worth an error message. */
+export const passkeyCancelled = (e) => e?.name === 'NotAllowedError' || e?.name === 'AbortError' || e?.code === 'ERROR_CEREMONY_ABORTED'
+
+/** Sign in with a passkey. With autofill, the phone offers it from the username field's suggestions. */
+export async function passkeyLogin({ autofill = false } = {}) {
+	const { flow, options } = await api('POST', '/auth/passkeys/login/options')
+	const credential = await startAuthentication({ optionsJSON: options, useBrowserAutofill: autofill })
+	const { user } = await api('POST', '/auth/passkeys/login', { flow, credential })
+	await signedIn(user)
+}
+
+/** Make a passkey for the signed-in account on this phone (or in its password manager). */
+export async function addPasskey(code) {
+	const { flow, options } = await api('POST', '/auth/passkeys/register/options', { code })
+	const credential = await startRegistration({ optionsJSON: options })
+	return api('POST', '/auth/passkeys/register', { flow, credential })
+}
+
+export async function listPasskeys() {
+	return (await api('GET', '/auth/passkeys')).passkeys
+}
+
+export async function removePasskey(id) {
+	await api('DELETE', `/auth/passkeys/${encodeURIComponent(id)}`)
 }
 
 export async function logout() {

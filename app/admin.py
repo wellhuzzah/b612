@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from app import db, manage
+from app import db, guard, manage
 from app.config import Settings
 
 BACKUP_DIR = os.getenv("BABYLOG_BACKUP_DIR") or r"D:\Backup\b612"  # where the service keeps its daily copies
@@ -21,6 +21,9 @@ MENU = [
     ("5", "Sign out one phone"),
     ("6", "Sign an account out on every phone (a lost phone)"),
     ("7", "Back up the database now"),
+    ("8", "Unlock an account (after wrong codes locked password sign-in)"),
+    ("9", "Remove a passkey"),
+    ("a", "Alerts: how to get them on a phone, or send a test"),
     ("q", "Quit"),
 ]
 
@@ -30,8 +33,13 @@ def accounts() -> list[dict]:
     db.init(settings.db_path)
     conn = db.connect(settings.db_path)
     try:
-        rows = conn.execute("SELECT id, username, display_name, totp_secret IS NOT NULL AS two_step FROM users ORDER BY id").fetchall()
-        return [{**dict(r), "phones": manage.phones(conn, r["id"])} for r in rows]
+        rows = conn.execute(
+            "SELECT id, username, display_name, totp_secret IS NOT NULL AS two_step, locked_until FROM users ORDER BY id"
+        ).fetchall()
+        return [
+            {**dict(r), "locked": guard.locked_until(r), "phones": manage.phones(conn, r["id"]), "passkeys": manage.passkeys(conn, r["id"])}
+            for r in rows
+        ]
     finally:
         conn.close()
 
@@ -43,11 +51,14 @@ def show(accts: list[dict]) -> None:
         print("  No accounts yet.")
     for a in accts:
         two_step = "" if a["two_step"] else "  NO TWO-STEP: can't sign in"
-        print(f"  {a['username']} ({a['display_name']}){two_step}")
+        locked = f"  PASSWORD SIGN-IN LOCKED until {manage.local_time(a['locked'])}" if a["locked"] else ""
+        print(f"  {a['username']} ({a['display_name']}){two_step}{locked}")
         if not a["phones"]:
             print("      not signed in anywhere")
         for ph in a["phones"]:
             print(f"      {ph['device']:<26} signed in {ph['signed_in']}, last used {ph['last_used']}")
+        for pk in a["passkeys"]:
+            print(f"      passkey in {pk['name']:<15} added {pk['added']}, last used {pk['last_used']}")
 
 
 def pick(options: list, label, prompt: str):
@@ -115,6 +126,27 @@ def main() -> int:
                     run("sign-out-phone", found[1]["id"])
             elif choice == "7":
                 run("backup", "--dir", BACKUP_DIR)
+            elif choice == "8":
+                locked = [a for a in accts if a["locked"]]
+                if not locked:
+                    print("  No account is locked.")
+                else:
+                    acct = pick(locked, lambda a: f"{a['username']} ({a['display_name']}), locked until {manage.local_time(a['locked'])}", "Unlock which?")
+                    if acct:
+                        run("unlock", acct["username"])
+            elif choice == "9":
+                keys = [(a, pk) for a in accts for pk in a["passkeys"]]
+                found = pick(keys, lambda x: f"{x[0]['username']}: passkey in {x[1]['name']}, last used {x[1]['last_used']}", "Remove which passkey?")
+                if found and confirm(f"Remove {found[0]['username']}'s passkey in {found[1]['name']}?"):
+                    run("remove-passkey", found[1]["id"])
+            elif choice == "a":
+                print("  1  Show how to get alerts on a phone (shows the private topic name)")
+                print("  2  Send a test alert")
+                sub = input("Choose (or Enter to cancel): ").strip()
+                if sub == "1":
+                    run("notify-setup")
+                elif sub == "2":
+                    run("notify-test")
             elif choice != "1":
                 print("  Pick one of the options listed.")
                 continue

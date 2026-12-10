@@ -3,9 +3,7 @@ import base64
 import hashlib
 import hmac
 import secrets
-import threading
 import time
-from collections import deque
 
 # scrypt with one of OWASP's recommended settings (N=2^15, r=8, p=3): 32 MiB per hash
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 3
@@ -89,49 +87,3 @@ def new_token() -> str:
 def token_hash(token: str) -> str:
     """What the database keeps instead of the token, so a copy of the database can't sign anyone in."""
     return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
-
-
-class Throttle:
-    """Counts failures per key over a sliding window.
-
-    Kept in memory: the API runs as a single process, and a restart forgetting the counts is fine.
-    """
-
-    def __init__(self, limit: int, window_seconds: float):
-        self.limit = limit
-        self.window = window_seconds
-        self._hits: dict[str, deque] = {}
-        self._lock = threading.Lock()
-
-    def _recent(self, key: str, now: float) -> deque | None:
-        hits = self._hits.get(key)
-        if hits is None:
-            return None
-        while hits and hits[0] <= now - self.window:
-            hits.popleft()
-        if not hits:
-            del self._hits[key]
-            return None
-        return hits
-
-    def retry_after(self, key: str) -> int:
-        """Seconds until this key may try again; 0 if it may try now."""
-        now = time.monotonic()
-        with self._lock:
-            hits = self._recent(key, now)
-            if hits is None or len(hits) < self.limit:
-                return 0
-            return int(hits[0] + self.window - now) + 1
-
-    def fail(self, key: str) -> None:
-        now = time.monotonic()
-        with self._lock:
-            if len(self._hits) > 10_000:  # many distinct keys: drop the expired ones
-                for k in list(self._hits):
-                    self._recent(k, now)
-            self._recent(key, now)
-            self._hits.setdefault(key, deque()).append(now)
-
-    def clear(self, key: str) -> None:
-        with self._lock:
-            self._hits.pop(key, None)

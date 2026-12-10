@@ -2,7 +2,8 @@
 
 They are served only to signed-in phones, never as public files, and the folder is not in git.
 Name a file after its slot: hero.jpg (top of the home screen), feed.png, sleep.png, diaper.png
-(the header of each sheet), summary.jpg (top of the Summary tab). PNG, JPEG or WebP. A slot with no file shows the app's own drawing.
+(the header of each sheet), summary.jpg (top of the Summary tab), settings.jpg (the Settings
+sheet), empty.png (beside "nothing logged"). PNG, JPEG or WebP. A slot with no file shows the app's own drawing.
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -12,7 +13,7 @@ from app.deps import current_user
 
 router = APIRouter(tags=["art"])
 
-SLOTS = ("hero", "feed", "sleep", "diaper", "summary")
+SLOTS = ("hero", "feed", "sleep", "diaper", "summary", "settings", "empty")
 TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
@@ -37,7 +38,7 @@ def list_art(request: Request, user=Depends(current_user)):
 
 
 @router.get("/art/{slot}")
-def get_art(slot: Literal["hero", "feed", "sleep", "diaper", "summary"], request: Request, user=Depends(current_user)):
+def get_art(slot: Literal["hero", "feed", "sleep", "diaper", "summary", "settings", "empty"], request: Request, user=Depends(current_user)):
     path = _find(request.app.state.settings.art_dir, slot)
     if path is None:
         raise HTTPException(404, "No image for that slot")

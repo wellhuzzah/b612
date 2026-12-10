@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
-from app import auth, db, security
+from app import auth, db, guard, security
 from app.config import Settings
 from app.main import create_app
 from tests.conftest import PASSWORD, SECRET, add_user, code_now, sign_in
@@ -70,7 +70,7 @@ def test_database_keeps_only_a_hash_of_the_session_token(signed_in, settings):
 
 def test_repeated_failures_are_throttled(client, settings):
     add_user(settings, "sam", "Sam")
-    for _ in range(auth.FAILURES_ALLOWED):
+    for _ in range(guard.LIMITS[0][0]):
         assert sign_in(client, "sam", password="guess").status_code == 401
     r = sign_in(client, "sam")
     assert r.status_code == 429  # even the right password waits
@@ -121,8 +121,8 @@ def test_totp_matches_rfc_6238():
 def test_sign_in_needs_the_current_code(client, settings):
     add_user(settings, "sam", "Sam")
     assert sign_in(client, "sam", code="").status_code == 401
-    assert sign_in(client, "sam", code="000000" if code_now() != "000000" else "111111").status_code == 401
     assert sign_in(client, "sam", code=code_now(-5)).status_code == 401  # 2.5 minutes old
+    # (a third wrong code would lock the account: test_lock.py)
     assert sign_in(client, "sam", code=code_now(-1)).status_code == 200  # 30 s of drift is fine
 
 

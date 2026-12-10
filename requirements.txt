@@ -7,3 +7,12 @@ starlette==1.9.0
 pydantic==2.13.3
 uvicorn==0.46.0          # not imported: the service runs `python -m uvicorn`
 segno==1.6.6             # QR codes for two-step sign-in setup (app.manage only); no dependencies
+webauthn==3.0.1          # passkeys (app/passkeys.py): checks the phone's signed answers
+# webauthn's own dependencies, pinned so a rebuild gets the same ones
+cbor2==6.3.0
+cryptography==51.0.1
+pyOpenSSL==26.5.1
+pyasn1==0.6.5
+pyasn1_modules==0.4.2
+cffi==2.1.1
+pycparser==3.12

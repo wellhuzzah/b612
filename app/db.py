@@ -54,6 +54,26 @@ MIGRATIONS = [
     """
     DELETE FROM settings WHERE key = 'baby';
     """,
+    # 4: a lock after wrong codes, failed sign-ins that survive a restart, and passkeys
+    """
+    ALTER TABLE users ADD COLUMN code_failures INTEGER NOT NULL DEFAULT 0;  -- right password, wrong code, in a row
+    ALTER TABLE users ADD COLUMN locked_until TEXT;   -- password sign-in refused until then; passkeys still work
+    ALTER TABLE users ADD COLUMN passkey_handle TEXT; -- random id the phone stores with this account's passkeys
+    CREATE TABLE login_failures (
+        key TEXT NOT NULL,                            -- "ip:<address>" or "user:<username>"
+        at  REAL NOT NULL                             -- Unix time
+    );
+    CREATE INDEX login_failures_key_at ON login_failures(key, at);
+    CREATE TABLE passkeys (
+        id           TEXT PRIMARY KEY,                -- credential id, base64url
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        public_key   BLOB NOT NULL,
+        sign_count   INTEGER NOT NULL DEFAULT 0,
+        name         TEXT NOT NULL,                   -- where it is kept: "iCloud Keychain", "Bitwarden"...
+        created_at   TEXT NOT NULL,
+        last_used_at TEXT
+    );
+    """,
 ]
 
 

@@ -3,7 +3,18 @@ import Planet from './Planet'
 import { Art, EventRow, KindMark, Choice } from './ui'
 import { describe, latest, running, totals } from '../lib/derive'
 import { ago, amount, clock, DAY, dayKey, dayLabel, HOUR, iso, span, startOfDay, stopwatch, t, useNow } from '../lib/time'
-import { isRunning, loadWindow, login, save, useStore } from '../lib/store'
+import {
+	cancelPasskey,
+	isRunning,
+	loadWindow,
+	login,
+	passkeyAutofillSupported,
+	passkeyCancelled,
+	passkeyLogin,
+	passkeysSupported,
+	save,
+	useStore,
+} from '../lib/store'
 
 // After this long without a feed, the clock turns rose: newborns usually eat every 2-3 hours
 const FEED_NUDGE = 3 * HOUR
@@ -179,7 +190,10 @@ export function History({ list, onOpen }) {
 		<main className="history">
 			<Choice label="Show" options={FILTERS} value={filter} onChange={setFilter} />
 			{days.length === 0 && status !== 'loading' && (
-				<p className="hero-empty">Nothing logged in these days{filter === 'all' ? '' : ' of this kind'}.</p>
+				<div className="empty">
+					<Art slot="empty" className="empty-art" />
+					<p className="hero-empty">Nothing logged in these days{filter === 'all' ? '' : ' of this kind'}.</p>
+				</div>
 			)}
 			{days.map(([key, items]) => {
 				const [y, m, d] = key.split('-').map(Number)
@@ -228,6 +242,34 @@ export function Login() {
 	const [code, setCode] = useState('')
 	const [error, setError] = useState(null)
 	const [busy, setBusy] = useState(false)
+	const canPasskey = passkeysSupported()
+
+	// Offer saved passkeys in the username field's suggestions (iPhone: above the keyboard)
+	useEffect(() => {
+		let live = true
+		passkeyAutofillSupported().then((ok) => {
+			if (!ok || !live) return
+			passkeyLogin({ autofill: true }).catch((err) => {
+				if (live && !passkeyCancelled(err)) setError(err.message)
+			})
+		})
+		return () => {
+			live = false
+			cancelPasskey()
+		}
+	}, [])
+
+	async function withPasskey() {
+		setBusy(true)
+		setError(null)
+		try {
+			await passkeyLogin()
+		} catch (err) {
+			if (!passkeyCancelled(err)) setError(err.status === 0 ? 'No connection. Try again when you have signal.' : err.message)
+		} finally {
+			setBusy(false)
+		}
+	}
 
 	async function submit(e) {
 		e.preventDefault()
@@ -248,12 +290,20 @@ export function Login() {
 			<Planet className="big" />
 			<h1>B-612</h1>
 			<p className="login-sub">Sign in to continue.</p>
+			{canPasskey && (
+				<>
+					<button type="button" className="primary passkey-button" onClick={withPasskey} disabled={busy}>
+						Sign in with a passkey
+					</button>
+					<p className="login-or">or with your password and code</p>
+				</>
+			)}
 			<form onSubmit={submit}>
 				<label className="field">
 					<span>Username</span>
 					<input
 						name="username"
-						autoComplete="username"
+						autoComplete="username webauthn"
 						autoCapitalize="none"
 						autoCorrect="off"
 						spellCheck={false}
@@ -287,7 +337,7 @@ export function Login() {
 					/>
 				</label>
 				{error && <p className="hint warn" role="alert">{error}</p>}
-				<button type="submit" className="primary" disabled={busy}>
+				<button type="submit" className={canPasskey ? 'secondary' : 'primary'} disabled={busy}>
 					{busy ? 'Signing in…' : 'Sign in'}
 				</button>
 			</form>

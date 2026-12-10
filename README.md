@@ -19,15 +19,28 @@ are made on the phone from entries it already has (`ui/src/lib/report.js`); noth
 
 ## Who can get in
 
-Only someone with all three: an account's username, its password, and the phone holding its
-authenticator. On this machine, only SYSTEM, the Windows account Archibald and the service can
-read the data.
+Only someone with an account's username, its password *and* the phone holding its authenticator,
+or with one of the account's passkeys (Face ID, a fingerprint, or a password manager). On this
+machine, only SYSTEM, the Windows account Archibald and the service can read the data.
 
 - **Sign-in** needs the password and a 6-digit code from an authenticator app (TOTP, RFC 6238).
   An account with no authenticator cannot sign in. Each code works once. Failures all get the
   same answer, and the log records why each one failed, with the client IP.
-- **Guessing:** after 10 failures in 15 minutes from one IP, or on one username, sign-in is
-  refused until the window passes. Passwords are hashed with scrypt (N=2^15, r=8, p=3).
+- **Passkeys** (`app/passkeys.py`, WebAuthn): Face ID, Touch ID, a fingerprint, or a password
+  manager such as iCloud Keychain or Bitwarden. Bound to `b612.letsfriggen.party` (the browser
+  enforces it, so they can't be phished), and Face ID or the phone's passcode is required each
+  time. The server stores only public keys. Adding one needs a signed-in phone **and** the
+  account's current 6-digit code, so a stolen session alone can't plant one. Settings lists both
+  accounts' passkeys and can remove any; so can `admin.cmd`.
+- **Guessing** (`app/guard.py`): every failure is recorded in the database against the client IP
+  and the username, so a restart forgets nothing. Either one is refused once it has 10 failures in
+  any 15 minutes, or 30 in any 24 hours. Passwords are hashed with scrypt (N=2^15, r=8, p=3).
+- **Lock:** the right password with a wrong code 3 times in a row (someone else knows the
+  password) turns off password sign-in for that account for 24 hours and sends an alert. Passkeys
+  still work, so the owner isn't shut out. The refusal reads the same as any other, so it doesn't
+  confirm the password was right. Unlock early with `admin.cmd`; then change the password.
+- **Alerts** (ntfy, below): every new sign-in, a lock, an account reaching 30 failures in a day,
+  and any passkey added or removed.
 - **Sessions:** the cookie is `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`. The database
   keeps only a SHA-256 of each token. A session stays valid while the phone uses the app, ends
   after 180 days unused, and ends at once on sign-out. Settings lists every signed-in phone for
@@ -40,14 +53,30 @@ read the data.
   and `NT SERVICE\b612` (read-only on `art\`). Inheritance is off on all four, so the open ACL
   on D: does not apply. Caddy's log for this site is `C:\caddy\logs\b612\`, under the same
   restriction with `NT SERVICE\caddy`. Caddy redacts cookies in its log.
-- **Checked 2026-12-10:** all of the above was tested against the live site. `pip-audit` and
-  `npm audit` found nothing.
+- **Checked 2026-12-10:** all of the above was tested against the live site, and passkeys
+  end-to-end in Edge with a virtual authenticator (add, autofill sign-in, button sign-in).
+  `pip-audit` and `npm audit` found nothing.
+
+## Alerts (ntfy)
+
+[ntfy](https://ntfy.sh) is a free notification service: the server posts a short message to a
+*topic*, and every phone subscribed to that topic in the ntfy app gets a notification. There's no
+account; the topic name is the key, so ours is long and random and stays private. It is in
+`.env` (`BABYLOG_NTFY_TOPIC`), which only SYSTEM, Archibald and `NT SERVICE\b612` can read and
+which is not in git. To subscribe a phone: `admin.cmd` > **a** > **1** shows the topic and the
+steps; **a** > **2** sends a test. Messages say who signed in, on what kind of device and from
+which IP address; never anything about the baby. ntfy.sh keeps a message for 12 hours so a phone
+that was offline still gets it. Without a topic, alerts are simply off.
+
+If `.env` is ever made again by hand, lock it down the same way:
+`icacls .env /inheritance:r /grant:r "SYSTEM:F" "DESKTOP-ICJ60E0\Archibald:F" "NT SERVICE\b612:R"`
 
 ## Accounts (on the server, in the project folder, where only you can see the screen)
 
 **`admin.cmd`** (double-click it, or run it in a terminal here) opens a menu: the accounts and
 each signed-in phone, add an account, change a password, reset two-step sign-in, sign out one
-phone or every phone of an account, and back up now. It only runs the commands below, so it works
+phone or every phone of an account, back up now, unlock an account, remove a passkey, and set up
+or test alerts. It only runs the commands below, so it works
 only on this machine and adds nothing to the website.
 
 ```powershell
@@ -77,6 +106,11 @@ Put image files in `C:\projects\b612\art\` (PNG, JPEG or WebP), named after thei
 | `hero.*` | Top of the home screen (in place of the drawn planet) |
 | `feed.*`, `sleep.*`, `diaper.*` | The header of each sheet |
 | `summary.*` | Top of the Summary tab, as a rounded banner (an opaque picture is fine here) |
+| `settings.*` | Top of the Settings sheet |
+| `empty.*` | Beside "Nothing logged" on History and Summary |
+
+The served files are trimmed or cropped copies; the originals are kept beside them as
+`original-*`. An opaque picture in a sheet shows as a small rounded card.
 
 They are served only to signed-in phones, never as public files, and `art\` is not in git. A slot
 with no file shows the app's own drawing. Images with transparent backgrounds look best on the

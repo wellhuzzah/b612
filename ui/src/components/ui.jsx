@@ -13,7 +13,8 @@ export function Art({ slot, className = '', fallback = null }) {
 }
 
 /** A panel that rises from the bottom. Closes on the backdrop, the Close button or Escape. */
-export function Sheet({ title, onClose, children, tone }) {
+export function Sheet({ title, onClose, children, tone, art }) {
+	const slot = art ?? (tone && tone !== 'none' ? tone : null)
 	const panel = useRef(null)
 	useEffect(() => {
 		const onKey = (e) => e.key === 'Escape' && onClose()
@@ -32,7 +33,7 @@ export function Sheet({ title, onClose, children, tone }) {
 				ref={panel}
 				onClick={(e) => e.stopPropagation()}
 			>
-				{tone && tone !== 'none' && <Art slot={tone} className="sheet-art" />}
+				{slot && <Art slot={slot} className="sheet-art" />}
 				<header className="sheet-head">
 					<h2>{title}</h2>
 					<button type="button" className="ghost" onClick={onClose}>

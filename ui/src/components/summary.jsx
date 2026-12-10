@@ -111,6 +111,13 @@ export function Summary({ list }) {
 				<p className="hint">Entries start {new Date(s.countFrom).toLocaleDateString()}, so the daily figures cover the {Math.round(s.days * 10) / 10} days since.</p>
 			)}
 
+			{status !== 'loading' && s.feeds + s.diapers === 0 && s.sleepMs === 0 && (
+				<div className="empty">
+					<Art slot="empty" className="empty-art" />
+					<p className="hero-empty">Nothing logged in this range yet.</p>
+				</div>
+			)}
+
 			<h2 className="summary-h">Feeding</h2>
 			<div className="glance">
 				<Stat kind="feed" label="Feeds a day" value={s.feedsPerDay} detail={`${s.feeds} in all`} />

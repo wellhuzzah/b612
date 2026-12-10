@@ -2,7 +2,22 @@ import { useEffect, useState } from 'react'
 import { Choice, Sheet, When } from './ui'
 import { amount, DAY, iso, MINUTE, ML_PER_OZ, span, t, toLocalInput, fromLocalInput, clock, useNow, whenToDate } from '../lib/time'
 import { lastSide } from '../lib/derive'
-import { endSession, getState, listSessions, logout, makeEvent, remove, save, setPrefs, useStore } from '../lib/store'
+import {
+	addPasskey,
+	endSession,
+	getState,
+	listPasskeys,
+	listSessions,
+	logout,
+	makeEvent,
+	passkeyCancelled,
+	passkeysSupported,
+	remove,
+	removePasskey,
+	save,
+	setPrefs,
+	useStore,
+} from '../lib/store'
 
 const OPPOSITE = { left: 'right', right: 'left', both: 'left' }
 const SIDE_WORD = { left: 'left', right: 'right', both: 'both sides' }
@@ -390,11 +405,125 @@ function Devices() {
 	)
 }
 
+const PASSKEY_ERRORS = {
+	ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED: 'This phone (or password manager) already has a passkey for your account.',
+	ERROR_INVALID_DOMAIN: 'Passkeys only work at the real address, https://b612.letsfriggen.party.',
+}
+
+function Passkeys() {
+	const { user } = useStore()
+	const [keys, setKeys] = useState(null)
+	const [error, setError] = useState(null)
+	const [round, setRound] = useState(0)
+	const [adding, setAdding] = useState(false)
+	const [code, setCode] = useState('')
+	const [status, setStatus] = useState(null)
+	const [busy, setBusy] = useState(false)
+	const supported = passkeysSupported()
+
+	useEffect(() => {
+		let live = true
+		listPasskeys()
+			.then((list) => live && setKeys(list))
+			.catch((e) => live && setError(e.status === 0 ? 'No connection.' : e.message))
+		return () => {
+			live = false
+		}
+	}, [round])
+
+	async function add(e) {
+		e.preventDefault()
+		setBusy(true)
+		setStatus('Follow your phone’s prompt (Face ID, fingerprint, or your password manager).')
+		try {
+			await addPasskey(code.replace(/\s/g, ''))
+			setStatus('Passkey added. Next time, tap “Sign in with a passkey”.')
+			setAdding(false)
+			setRound((r) => r + 1)
+		} catch (err) {
+			setStatus(passkeyCancelled(err) ? null : PASSKEY_ERRORS[err.code] ?? err.message)
+		} finally {
+			setCode('')
+			setBusy(false)
+		}
+	}
+
+	async function drop(k) {
+		if (!window.confirm(`Remove ${k.account}’s passkey in ${k.name}? Also delete it from that phone or password manager.`)) return
+		try {
+			await removePasskey(k.id)
+			setRound((r) => r + 1)
+		} catch (err) {
+			setError(err.message)
+		}
+	}
+
+	return (
+		<section className="settings-group" aria-labelledby="passkeys-label">
+			<h3 id="passkeys-label" className="group-title">Passkeys</h3>
+			<p className="hint">
+				Sign in with Face ID, a fingerprint or a password manager like Bitwarden instead of the password and code. A passkey
+				works only on this site, so it can’t be phished.
+			</p>
+			{error && <p className="hint warn">{error}</p>}
+			{keys && keys.length > 0 && (
+				<ul className="devices">
+					{keys.map((k) => (
+						<li key={k.id}>
+							<span>
+								<span className="device-name">{k.account}: {k.name}</span>
+								<span className="hint">
+									Added {whenFmt.format(t(k.created_at))}
+									{k.last_used_at ? `, last used ${whenFmt.format(t(k.last_used_at))}` : ', not used yet'}
+								</span>
+							</span>
+							<button type="button" className="secondary small" onClick={() => drop(k)}>
+								Remove
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+			{!supported && <p className="hint">This browser can’t make passkeys.</p>}
+			{supported && !adding && (
+				<button type="button" className="secondary" onClick={() => { setAdding(true); setStatus(null) }}>
+					Add a passkey for {user?.name}
+				</button>
+			)}
+			{supported && adding && (
+				<form onSubmit={add} className="passkey-add">
+					<label className="field">
+						<span>To confirm it’s you: the code from your authenticator app</span>
+						<input
+							inputMode="numeric"
+							autoComplete="one-time-code"
+							pattern="[0-9 ]*"
+							maxLength={7}
+							required
+							value={code}
+							onChange={(e) => setCode(e.target.value)}
+						/>
+					</label>
+					<div className="row-buttons">
+						<button type="submit" className="primary" disabled={busy}>
+							Continue
+						</button>
+						<button type="button" className="ghost" onClick={() => { setAdding(false); setStatus(null) }}>
+							Cancel
+						</button>
+					</div>
+				</form>
+			)}
+			{status && <p className="hint" role="status">{status}</p>}
+		</section>
+	)
+}
+
 export function SettingsSheet({ onClose }) {
 	const { prefs, user } = useStore()
 
 	return (
-		<Sheet title="Settings" onClose={onClose}>
+		<Sheet title="Settings" onClose={onClose} art="settings">
 			<div className="sheet-body">
 				<fieldset className="when">
 					<legend>Bottle amounts in</legend>
@@ -409,6 +538,7 @@ export function SettingsSheet({ onClose }) {
 					/>
 					<small className="hint">This phone only.</small>
 				</fieldset>
+				<Passkeys />
 				<Devices />
 				<div className="settings-group">
 					<p className="hint">Signed in as {user?.name}. {getState().pending.length ? 'Some entries are still waiting to send; signing out drops them.' : ''}</p>
