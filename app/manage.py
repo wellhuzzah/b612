@@ -5,6 +5,7 @@
     venv\\Scripts\\python.exe -m app.manage reset-2fa <username>      (new phone, lost authenticator)
     venv\\Scripts\\python.exe -m app.manage list-users
     venv\\Scripts\\python.exe -m app.manage sign-out <username>      (every phone; e.g. a lost phone)
+    venv\\Scripts\\python.exe -m app.manage sign-out-phone <id>      (one phone; ids from list-users)
     venv\\Scripts\\python.exe -m app.manage backup [--dir <folder>]
     venv\\Scripts\\python.exe -m app.manage export <file>          (entries as plain text; app/archive.py)
     venv\\Scripts\\python.exe -m app.manage import <file>          (restore entries from an export)
@@ -20,9 +21,28 @@ import sys
 from pathlib import Path
 
 from app import archive, backup, db, security
+from app.auth import SESSION_ID_LEN as PHONE_ID_LEN, device_name  # the same short phone id the app's Settings shows
 from app.config import Settings
 
 MIN_PASSWORD = 12
+
+
+def local_time(text: str | None) -> str:
+    if not text:
+        return "never"
+    return db.from_text(text).astimezone().strftime("%b %d, %I:%M %p").replace(" 0", " ")
+
+
+def phones(conn, user_id: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT token_hash, created_at, last_seen_at, user_agent FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC",
+        (user_id,),
+    ).fetchall()
+    return [
+        {"id": r["token_hash"][:PHONE_ID_LEN], "device": device_name(r["user_agent"] or ""),
+         "signed_in": local_time(r["created_at"]), "last_used": local_time(r["last_seen_at"])}
+        for r in rows
+    ]
 
 
 def _ask_password() -> str:
@@ -94,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     tf.add_argument("username")
     out = sub.add_parser("sign-out", help="sign an account out on every phone")
     out.add_argument("username")
+    one = sub.add_parser("sign-out-phone", help="sign out one phone, by the id list-users shows")
+    one.add_argument("id")
     bk = sub.add_parser("backup", help="copy the database now")
     bk.add_argument("--dir", help="where to put the copy (default: BABYLOG_BACKUP_DIR)")
     ex = sub.add_parser("export", help="write the entries to a text file (no accounts or secrets)")
@@ -147,16 +169,16 @@ def main(argv: list[str] | None = None) -> int:
 
         elif args.command == "list-users":
             rows = conn.execute(
-                """SELECT u.username, u.display_name, u.totp_secret IS NOT NULL AS two_step,
-                          COUNT(s.token_hash) AS sessions, MAX(s.last_seen_at) AS last_seen
-                   FROM users u LEFT JOIN sessions s ON s.user_id = u.id
-                   GROUP BY u.id ORDER BY u.id"""
+                "SELECT id, username, display_name, totp_secret IS NOT NULL AS two_step FROM users ORDER BY id"
             ).fetchall()
             if not rows:
                 print("No accounts yet. Make one with add-user.")
             for r in rows:
                 two_step = "two-step on" if r["two_step"] else "NO TWO-STEP: can't sign in"
-                print(f"{r['username']:<16} {r['display_name']:<16} {two_step}; signed in on {r['sessions']} phone(s), last used {r['last_seen'] or 'never'} (UTC)")
+                signed_in = phones(conn, r["id"])
+                print(f"{r['username']} ({r['display_name']}), {two_step}, signed in on {len(signed_in)} phone(s)")
+                for ph in signed_in:
+                    print(f"    {ph['id']}  {ph['device']:<26} signed in {ph['signed_in']}, last used {ph['last_used']}")
 
         elif args.command == "sign-out":
             row = conn.execute("SELECT id FROM users WHERE username = ?", (args.username,)).fetchone()
@@ -166,6 +188,16 @@ def main(argv: list[str] | None = None) -> int:
             with conn:
                 count = conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],)).rowcount
             print(f"Signed {args.username} out on {count} phone(s).")
+
+        elif args.command == "sign-out-phone":
+            phone_id = args.id.strip().lower()
+            if len(phone_id) != PHONE_ID_LEN or any(c not in "0123456789abcdef" for c in phone_id):
+                print("That isn't a phone id; list-users shows them.")
+                return 1
+            with conn:
+                count = conn.execute("DELETE FROM sessions WHERE substr(token_hash, 1, ?) = ?", (PHONE_ID_LEN, phone_id)).rowcount
+            print("Signed that phone out." if count else "No phone with that id is signed in.")
+            return 0 if count else 1
 
         elif args.command == "backup":
             dest = Path(args.dir) if args.dir else settings.backup_dir

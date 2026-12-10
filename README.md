@@ -37,19 +37,25 @@ read the data.
 
 ## Accounts (on the server, in the project folder, where only you can see the screen)
 
+**`admin.cmd`** (double-click it, or run it in a terminal here) opens a menu: the accounts and
+each signed-in phone, add an account, change a password, reset two-step sign-in, sign out one
+phone or every phone of an account, and back up now. It only runs the commands below, so it works
+only on this machine and adds nothing to the website.
+
 ```powershell
 venv\Scripts\python.exe -m app.manage add-user <username> --name "<name shown in the app>"
 venv\Scripts\python.exe -m app.manage set-password <username>    # also signs them out everywhere
 venv\Scripts\python.exe -m app.manage reset-2fa <username>       # new phone or lost authenticator
-venv\Scripts\python.exe -m app.manage list-users
+venv\Scripts\python.exe -m app.manage list-users                # with each phone and its id
 venv\Scripts\python.exe -m app.manage sign-out <username>        # every phone
+venv\Scripts\python.exe -m app.manage sign-out-phone <id>        # one phone
 ```
 
 `add-user` asks for the password at a hidden prompt (at least 12 characters; a few random words
 work well). It then shows a QR code for the authenticator app and saves the account only once a
 code from the app checks out. On iPhone: Settings > Passwords > the entry for this site > Set Up
-Verification Code. The Passwords app then fills in the code at sign-in. Usernames that aren't
-your first names are one more thing a stranger has to guess.
+Verification Code. The Passwords app then fills in the code at sign-in. Initials are fine as
+usernames: the password and the code are what keep people out.
 
 If a phone is lost: sign it out from Settings on the other phone (or `sign-out`), then run
 `reset-2fa` for that account, and `set-password` if the password was saved on it.
