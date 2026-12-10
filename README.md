@@ -4,6 +4,14 @@ A private baby log for two parents: feeds (bottle or nursing), sleep and diapers
 in one hand at 3am. Live at https://b612.letsfriggen.party. The theme is *Le Petit Prince*; the
 book's illustrations can be dropped into `art\` (below).
 
+The **Summary** tab answers a doctor's questions for the last day, 3 days, week, 2 weeks or month:
+feeds a day, time between feeds, bottle amount a day, formula/breast-milk split, nursing length and
+sides, wet and dirty diapers a day, sleep a day and the longest stretch, and a day-by-day table.
+When entries begin partway into the range (a newborn's first days), the daily figures count from
+the first entry and say so. **Share summary** sends those figures as text (or copies them);
+**Export CSV** sends every entry in the range as a spreadsheet file, in the phone's time zone. Both
+are made on the phone from entries it already has (`ui/src/lib/report.js`); nothing new on the server.
+
 - **API:** FastAPI on `127.0.0.1:8002` (service `b612`), SQLite in `data\babylog.db` (`app\`).
 - **UI:** React and Vite (`ui\`), built to `ui\dist`, which Caddy serves. It can be added to a
   phone's home screen, saves entries instantly, and keeps them in a queue while there is no signal.
@@ -68,6 +76,7 @@ Put image files in `C:\projects\b612\art\` (PNG, JPEG or WebP), named after thei
 |---|---|
 | `hero.*` | Top of the home screen (in place of the drawn planet) |
 | `feed.*`, `sleep.*`, `diaper.*` | The header of each sheet |
+| `summary.*` | Top of the Summary tab, as a rounded banner (an opaque picture is fine here) |
 
 They are served only to signed-in phones, never as public files, and `art\` is not in git. A slot
 with no file shows the app's own drawing. Images with transparent backgrounds look best on the

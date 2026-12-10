@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { History, Home, Login } from './components/screens'
+import { Summary } from './components/summary'
 import { DiaperSheet, EditSheet, FeedSheet, SettingsSheet, SleepSheet } from './components/sheets'
 import { Toast } from './components/ui'
 import { sorted } from './lib/derive'
@@ -80,6 +81,9 @@ export default function App() {
 				<button type="button" aria-pressed={view === 'history'} onClick={() => setView('history')}>
 					History
 				</button>
+				<button type="button" aria-pressed={view === 'summary'} onClick={() => setView('summary')}>
+					Summary
+				</button>
 			</nav>
 
 			{(store.offline || store.pending.length > 0) && (
@@ -91,7 +95,9 @@ export default function App() {
 				</p>
 			)}
 
-			{view === 'home' ? <Home list={list} onOpen={open} /> : <History list={list} onOpen={open} />}
+			{view === 'home' && <Home list={list} onOpen={open} />}
+			{view === 'history' && <History list={list} onOpen={open} />}
+			{view === 'summary' && <Summary list={list} />}
 
 			<Toast toast={store.toast} />
 

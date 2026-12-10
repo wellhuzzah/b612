@@ -892,3 +892,88 @@ input:not([type]) {
 .login .primary {
 	margin-top: 6px;
 }
+
+/* ---- summary ---- */
+
+.summary-art {
+	width: 100%;
+	max-height: 190px;
+	margin: 14px 0 4px;
+	object-fit: cover;
+	border-radius: var(--radius);
+}
+
+.summary > .choice {
+	margin: 14px 0 6px;
+	gap: 2px;
+}
+
+.summary > .choice button {
+	min-width: 0;
+	padding: 0 4px;
+	font-size: 0.92rem;
+}
+
+.summary-span {
+	margin-bottom: 6px;
+}
+
+.summary-h {
+	margin: 18px 0 8px;
+	font-family: var(--serif);
+	font-weight: 500;
+	font-size: 1.3rem;
+}
+
+.summary .glance {
+	margin-bottom: 6px;
+}
+
+.table-wrap {
+	overflow-x: auto;
+	border-radius: var(--radius);
+	background: var(--night-2);
+}
+
+.days {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.85rem;
+	font-variant-numeric: tabular-nums lining-nums;
+}
+
+.days th,
+.days td {
+	padding: 9px 5px;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.days th[scope='row'],
+.days thead th:first-child {
+	text-align: left;
+	padding-left: 11px;
+	font-weight: 500;
+}
+
+.days td:last-child,
+.days th:last-child {
+	padding-right: 11px;
+}
+
+.days thead th {
+	color: var(--dim);
+	font-weight: 500;
+	font-size: 0.82rem;
+	border-bottom: 1px solid var(--night-3);
+}
+
+.days tbody tr + tr {
+	border-top: 1px solid var(--night-3);
+}
+
+.summary-actions {
+	display: grid;
+	gap: 10px;
+	margin-top: 26px;
+}
