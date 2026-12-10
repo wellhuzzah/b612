@@ -1,0 +1,16 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# the database and its backups: the baby's records and the password hashes
+data/
+logs/
+# illustrations from the book: private, served only to signed-in phones
+art/
+*.db
+*.db-wal
+*.db-shm
+
+ui/node_modules/
+ui/dist/

@@ -1,0 +1,9 @@
+# What the API needs, pinned (same versions as rockwood's API on this machine). Install:
+#   python -m venv venv && venv\Scripts\python.exe -m pip install -r requirements.txt
+# Storage is SQLite, passwords use hashlib.scrypt, sign-in codes use hmac: all standard library.
+
+fastapi==0.161.1
+starlette==1.9.0
+pydantic==2.13.3
+uvicorn==0.46.0          # not imported: the service runs `python -m uvicorn`
+segno==1.6.6             # QR codes for two-step sign-in setup (app.manage only); no dependencies

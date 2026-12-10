@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="sand" cx="40%" cy="15%" r="80%">
+      <stop offset="0" stop-color="#ecdaa9"/>
+      <stop offset="1" stop-color="#b38d57"/>
+    </radialGradient>
+    <radialGradient id="sky" cx="70%" cy="0%" r="90%">
+      <stop offset="0" stop-color="#26335c"/>
+      <stop offset="1" stop-color="#17203b"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <g fill="#f2c25e">
+    <path d="M150 118 Q157 143 182 150 Q157 157 150 182 Q143 157 118 150 Q143 143 150 118Z"/>
+    <path d="M372 108 Q375 119 386 122 Q375 125 372 136 Q369 125 358 122 Q369 119 372 108Z"/>
+    <path d="M400 206 Q402 213 409 215 Q402 217 400 224 Q398 217 391 215 Q398 213 400 206Z"/>
+    <path d="M112 262 Q114 268 120 270 Q114 272 112 278 Q110 272 104 270 Q110 268 112 262Z"/>
+  </g>
+  <circle cx="256" cy="572" r="240" fill="url(#sand)"/>
+  <g transform="translate(256 332) scale(3) translate(-252 -125)">
+    <path d="M252 124 C251 114 253 106 252 97" fill="none" stroke="#7aad85" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M252 112 C259 108 264 110 266 106 C259 104 255 106 252 112Z" fill="#7aad85"/>
+    <path d="M252 117 C245 114 241 116 238 112 C245 110 249 112 252 117Z" fill="#7aad85"/>
+    <path d="M248.5 97.5 L252 94 L255.5 97.5 L252 99Z" fill="#7aad85"/>
+    <path d="M243.5 93 C241.5 83 245 79.5 249 81.5 C250.5 78 254 78 255.5 81.5 C259.5 79.5 262.5 83 260.5 93Z" fill="#a9524f"/>
+    <path d="M247.5 91 C247 85.5 250.5 83.5 252 83.5 C253.5 83.5 257 85.5 256.5 91Z" fill="#c9625f"/>
+    <path d="M249.5 88 C249.5 84.5 254.5 84.5 254.5 87.5 C254.5 89.5 251.5 89.5 251.5 87.8" fill="none" stroke="#8f3f3d" stroke-width="0.9" stroke-linecap="round"/>
+    <path d="M243.5 89.5 C243.5 96.5 247.5 98.5 252 98.5 C256.5 98.5 260.5 96.5 260.5 89.5 C256 92.5 248 92.5 243.5 89.5Z" fill="#e8817c"/>
+    <path d="M243.5 89.5 C245 85.5 248.5 85 250.5 87.5 C248 89.5 246 91 243.5 89.5Z" fill="#d06f6b"/>
+    <path d="M260.5 89.5 C259 85.5 255.5 85 253.5 87.5 C256 89.5 258 91 260.5 89.5Z" fill="#d06f6b"/>
+    <path d="M231 125 C227 60 277 60 273 125" fill="rgba(241,232,210,0.07)" stroke="#f1e8d2" stroke-opacity="0.6" stroke-width="1.6"/>
+    <circle cx="252" cy="75" r="2.4" fill="#f1e8d2" fill-opacity="0.7"/>
+    <path d="M238 116 C235 100 239 88 245 83" fill="none" stroke="#f1e8d2" stroke-opacity="0.5" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>
