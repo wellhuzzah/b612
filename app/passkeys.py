@@ -177,7 +177,7 @@ def register(body: CredentialIn, request: Request, user=Depends(current_user), c
         )
     log.info("%s added a passkey (%s) from %s", user["username"], name, client_ip(request))
     notify.send(settings, f"{user['name']} added a passkey", f"A passkey in {name} can now sign in to {user['username']}. "
-                "If this wasn't you, remove it in Settings or with admin.cmd.", tags="key")
+                "If this wasn't you, remove it in Settings or with admin.cmd.")
     row = conn.execute("SELECT p.*, u.display_name FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.id = ?", (passkey_id,)).fetchone()
     return _listing(row)
 
@@ -205,7 +205,7 @@ def remove_passkey(
         conn.execute("DELETE FROM passkeys WHERE id = ?", (passkey_id,))
     if row:
         log.info("%s removed %s's passkey (%s)", user["username"], row["display_name"], row["name"])
-        notify.send(request.app.state.settings, "Passkey removed", f"{user['name']} removed {row['display_name']}'s passkey in {row['name']}.", tags="key")
+        notify.send(request.app.state.settings, "Passkey removed", f"{user['name']} removed {row['display_name']}'s passkey in {row['name']}.")
 
 
 # --- signing in with one ----------------------------------------------------------------------

@@ -84,12 +84,12 @@ def test_daily_cap_pauses_sign_in_and_alerts(client, settings, monkeypatch):
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 15 * 60
 
 
-def test_alerts_are_off_without_a_topic(settings):
+def test_alerts_are_off_without_a_webhook(settings):
     assert notify.send(settings, "title", "message") is False
 
 
 def test_env_file(tmp_path, monkeypatch):
     f = tmp_path / ".env"
-    f.write_text("# alerts\nBABYLOG_NTFY_TOPIC = b612-abc\n\nOTHER=x=y\n", encoding="utf-8")
-    assert _dotenv(f) == {"BABYLOG_NTFY_TOPIC": "b612-abc", "OTHER": "x=y"}
+    f.write_text("# alerts\nBABYLOG_DISCORD_WEBHOOK = https://x\n\nOTHER=x=y\n", encoding="utf-8")
+    assert _dotenv(f) == {"BABYLOG_DISCORD_WEBHOOK": "https://x", "OTHER": "x=y"}
     assert _dotenv(tmp_path / "missing") == {}

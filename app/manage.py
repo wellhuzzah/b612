@@ -8,7 +8,7 @@
     venv\\Scripts\\python.exe -m app.manage sign-out-phone <id>      (one phone; ids from list-users)
     venv\\Scripts\\python.exe -m app.manage unlock <username>        (after wrong codes locked it)
     venv\\Scripts\\python.exe -m app.manage remove-passkey <id>      (ids from list-users)
-    venv\\Scripts\\python.exe -m app.manage notify-setup             (show the ntfy topic to subscribe to)
+    venv\\Scripts\\python.exe -m app.manage notify-setup             (save the Discord webhook for alerts)
     venv\\Scripts\\python.exe -m app.manage notify-test
     venv\\Scripts\\python.exe -m app.manage backup [--dir <folder>]
     venv\\Scripts\\python.exe -m app.manage export <file>          (entries as plain text; app/archive.py)
@@ -94,24 +94,33 @@ def _enroll(username: str) -> str:
 
 
 def _notify_setup(settings) -> int:
-    """Make a topic if there isn't one, then show how to subscribe. Shown only here, on this machine."""
-    topic = settings.ntfy_topic
-    if not topic:
-        import secrets
-
-        topic = "b612-" + secrets.token_urlsafe(18).replace("_", "x").replace("-", "x")
-        lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
-        lines = [ln for ln in lines if not ln.strip().startswith("BABYLOG_NTFY_TOPIC=")]
-        ENV_FILE.write_text("\n".join(lines + [f"BABYLOG_NTFY_TOPIC={topic}"]) + "\n", encoding="utf-8")
-        print(f"Made a new topic and saved it in {ENV_FILE}. Restart the service so it uses it: Restart-Service b612")
-        print("(If .env is new, lock it down: see the README's Alerts section.)\n")
-    print("To get alerts on a phone:")
-    print("  1. Install the ntfy app (App Store or Google Play; it's free).")
-    print("  2. Tap + (Subscribe to topic) and enter this topic name exactly:")
-    print(f"\n       {topic}\n")
-    print(f"     Leave the server as {settings.ntfy_server}.")
-    print("  3. Allow notifications when it asks. Then send a test from the admin menu.")
-    print("\nKeep the topic name private: anyone who has it can read the alerts.")
+    """Ask for the Discord webhook URL at a hidden prompt, check it, save it in .env, send a test."""
+    print("Alerts go to a Discord channel through a webhook. To make one (once):")
+    print("  1. In Discord, make a private server just for the two of you (or use a private channel).")
+    print("  2. Channel settings (the gear) > Integrations > Webhooks > New Webhook > Copy Webhook URL.")
+    print("  3. Paste it below. It's hidden as you paste; it isn't shown or logged anywhere.")
+    print("  4. In the Discord app on each phone, set that channel's notifications to All Messages.\n")
+    if settings.discord_webhook:
+        print("A webhook is already saved; pasting a new one replaces it. Enter to keep it.")
+    url = getpass.getpass("Webhook URL: ").strip()
+    if not url:
+        print("Unchanged.")
+        return 0
+    if not notify.valid_webhook(url):
+        print("That doesn't look like a Discord webhook URL (https://discord.com/api/webhooks/...). Not saved.")
+        return 1
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    lines = [ln for ln in lines if not ln.strip().startswith(("BABYLOG_DISCORD_WEBHOOK=", "BABYLOG_NTFY_", "# ntfy"))]
+    lines += ["# Discord webhook for B-612 alerts. Private: anyone with it can post to the channel.", f"BABYLOG_DISCORD_WEBHOOK={url}"]
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Saved in {ENV_FILE}.")
+    tested = type(settings)(**{**settings.__dict__, "discord_webhook": url})
+    if notify.send(tested, "B-612 alerts are on", "Sign-ins, locks and passkey changes will show up here.", wait=True):
+        print("A test message is in the channel now.")
+    else:
+        print("Discord didn't accept a test message. Check the URL (or that the webhook still exists) and try again.")
+        return 1
+    print("Restart the service so it uses the webhook:  Restart-Service b612")
     return 0
 
 
@@ -152,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     un.add_argument("username")
     rp = sub.add_parser("remove-passkey", help="remove a passkey, by the id list-users shows")
     rp.add_argument("id")
-    sub.add_parser("notify-setup", help="make the ntfy topic if needed and show how to subscribe")
+    sub.add_parser("notify-setup", help="save the Discord webhook for alerts (hidden prompt), then test it")
     sub.add_parser("notify-test", help="send a test alert")
     bk = sub.add_parser("backup", help="copy the database now")
     bk.add_argument("--dir", help="where to put the copy (default: BABYLOG_BACKUP_DIR)")
@@ -260,11 +269,13 @@ def main(argv: list[str] | None = None) -> int:
             return _notify_setup(settings)
 
         elif args.command == "notify-test":
-            if not settings.ntfy_topic:
+            if not settings.discord_webhook:
                 print("Alerts are off: run notify-setup first.")
                 return 1
-            notify.send(settings, "B-612 test", "Alerts from B-612 reach this phone.", tags="white_check_mark", wait=True)
-            print("Sent. It should show up in the ntfy app within a few seconds.")
+            if not notify.send(settings, "B-612 test", "Alerts from B-612 reach this channel.", wait=True):
+                print("Discord didn't accept it. Check the webhook with notify-setup.")
+                return 1
+            print("Sent. It should be in the Discord channel now.")
 
         elif args.command == "backup":
             dest = Path(args.dir) if args.dir else settings.backup_dir

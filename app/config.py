@@ -1,9 +1,9 @@
 """Settings, read from environment variables, and from the project's .env file for the one secret.
 
-The service sets most of them with `nssm set <service> AppEnvironmentExtra ...`. The ntfy topic is
-a secret (anyone who knows it can read the alerts), so it lives in .env, which only SYSTEM,
-Archibald and the service can read (`python -m app.manage notify-setup` writes it). A variable set
-in the environment wins over the same one in .env.
+The service sets most of them with `nssm set <service> AppEnvironmentExtra ...`. The Discord
+webhook URL is a secret (anyone who has it can post to the channel), so it lives in .env, which
+only SYSTEM, Archibald and the service can read (`python -m app.manage notify-setup` writes it). A
+variable set in the environment wins over the same one in .env.
 """
 import os
 from dataclasses import dataclass
@@ -55,9 +55,8 @@ class Settings:
     api_docs: bool = False
     # Passkeys are bound to the site's address: the browser refuses them anywhere else
     origin: str = "https://b612.letsfriggen.party"
-    # Alerts (sign-ins, locks, passkey changes) go to this ntfy topic; empty turns them off
-    ntfy_topic: str = ""
-    ntfy_server: str = "https://ntfy.sh"
+    # Alerts (sign-ins, locks, passkey changes) go to this Discord webhook; empty turns them off
+    discord_webhook: str = ""
 
     @property
     def rp_id(self) -> str:
@@ -79,6 +78,5 @@ class Settings:
             session_idle_days=int(os.getenv("BABYLOG_SESSION_IDLE_DAYS", "").strip() or cls.session_idle_days),
             api_docs=_flag("API_DOCS", False),
             origin=_get("BABYLOG_ORIGIN", file) or cls.origin,
-            ntfy_topic=_get("BABYLOG_NTFY_TOPIC", file),
-            ntfy_server=(_get("BABYLOG_NTFY_SERVER", file) or cls.ntfy_server).rstrip("/"),
+            discord_webhook=_get("BABYLOG_DISCORD_WEBHOOK", file),
         )

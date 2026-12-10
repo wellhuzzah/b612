@@ -23,7 +23,7 @@ MENU = [
     ("7", "Back up the database now"),
     ("8", "Unlock an account (after wrong codes locked password sign-in)"),
     ("9", "Remove a passkey"),
-    ("a", "Alerts: how to get them on a phone, or send a test"),
+    ("a", "Alerts: set the Discord webhook, or send a test"),
     ("q", "Quit"),
 ]
 
@@ -140,7 +140,7 @@ def main() -> int:
                 if found and confirm(f"Remove {found[0]['username']}'s passkey in {found[1]['name']}?"):
                     run("remove-passkey", found[1]["id"])
             elif choice == "a":
-                print("  1  Show how to get alerts on a phone (shows the private topic name)")
+                print("  1  Set (or replace) the Discord webhook")
                 print("  2  Send a test alert")
                 sub = input("Choose (or Enter to cancel): ").strip()
                 if sub == "1":

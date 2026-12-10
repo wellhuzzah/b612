@@ -39,7 +39,7 @@ machine, only SYSTEM, the Windows account Archibald and the service can read the
   password) turns off password sign-in for that account for 24 hours and sends an alert. Passkeys
   still work, so the owner isn't shut out. The refusal reads the same as any other, so it doesn't
   confirm the password was right. Unlock early with `admin.cmd`; then change the password.
-- **Alerts** (ntfy, below): every new sign-in, a lock, an account reaching 30 failures in a day,
+- **Alerts** (Discord, below): every new sign-in, a lock, an account reaching 30 failures in a day,
   and any passkey added or removed.
 - **Sessions:** the cookie is `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`. The database
   keeps only a SHA-256 of each token. A session stays valid while the phone uses the app, ends
@@ -57,16 +57,24 @@ machine, only SYSTEM, the Windows account Archibald and the service can read the
   end-to-end in Edge with a virtual authenticator (add, autofill sign-in, button sign-in).
   `pip-audit` and `npm audit` found nothing.
 
-## Alerts (ntfy)
+## Alerts (Discord)
 
-[ntfy](https://ntfy.sh) is a free notification service: the server posts a short message to a
-*topic*, and every phone subscribed to that topic in the ntfy app gets a notification. There's no
-account; the topic name is the key, so ours is long and random and stays private. It is in
-`.env` (`BABYLOG_NTFY_TOPIC`), which only SYSTEM, Archibald and `NT SERVICE\b612` can read and
-which is not in git. To subscribe a phone: `admin.cmd` > **a** > **1** shows the topic and the
-steps; **a** > **2** sends a test. Messages say who signed in, on what kind of device and from
-which IP address; never anything about the baby. ntfy.sh keeps a message for 12 hours so a phone
-that was offline still gets it. Without a topic, alerts are simply off.
+Alerts are posted to a Discord channel through a *webhook*: a private URL that can post into that
+one channel (it can't read it). The Discord app on each phone then notifies you like any message.
+
+1. In Discord, make a private server just for the two of you (or a private channel in one).
+2. Channel settings (gear) > **Integrations** > **Webhooks** > **New Webhook** > **Copy Webhook URL**.
+3. Run `admin.cmd` > **a** > **1** and paste it at the hidden prompt. It's checked, saved in `.env`
+   (`BABYLOG_DISCORD_WEBHOOK`) and a test message is posted. Then `Restart-Service b612`.
+4. On each phone, set that channel's notifications to **All Messages**.
+
+`admin.cmd` > **a** > **2** sends another test. Ordinary alerts (sign-ins, passkeys) are blue cards;
+urgent ones (a lock, the daily cap) are red and mention `@everyone`, so they come through even if the
+channel is set to mentions only. Messages say who, on what kind of device and from which IP address;
+never anything about the baby. Discord keeps the messages as channel history. Anyone with the URL
+can post to the channel, so `.env` is readable only by SYSTEM, Archibald and `NT SERVICE\b612`, and
+is not in git; if the URL ever leaks, delete the webhook in Discord and make a new one. Without a
+webhook, alerts are simply off.
 
 If `.env` is ever made again by hand, lock it down the same way:
 `icacls .env /inheritance:r /grant:r "SYSTEM:F" "DESKTOP-ICJ60E0\Archibald:F" "NT SERVICE\b612:R"`

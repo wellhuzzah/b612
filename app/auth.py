@@ -64,7 +64,7 @@ def start_session(conn, request: Request, response: Response, row, how: str) -> 
     set_session_cookie(response, settings, token)
     device, ip = device_name(agent), client_ip(request)
     log.info("%s signed in %s from %s (%s)", row["username"], how, ip, device)
-    notify.send(settings, f"{row['display_name']} signed in", f"New sign-in {how} on {device}, from {ip}.", tags="key")
+    notify.send(settings, f"{row['display_name']} signed in", f"New sign-in {how} on {device}, from {ip}.")
     return {"user": {"id": row["id"], "username": row["username"], "name": row["display_name"]}}
 
 
@@ -110,7 +110,6 @@ def login(body: LoginIn, request: Request, response: Response, conn=Depends(get_
                     f"{guard.CODE_STRIKES} times (last from {ip}). Password sign-in is off for "
                     f"{guard.LOCK_HOURS} hours; passkeys still work. Change the password with admin.cmd.",
                     priority=notify.HIGH,
-                    tags="rotating_light",
                 )
         if daily_cap and row is not None:
             notify.send(
@@ -119,7 +118,6 @@ def login(body: LoginIn, request: Request, response: Response, conn=Depends(get_
                 f"{guard.LIMITS[-1][0]} failed sign-ins for {row['username']} in 24 hours (last from {ip}). "
                 "Sign-in with a password waits until they age out; passkeys still work.",
                 priority=notify.HIGH,
-                tags="warning",
             )
         log.warning("failed sign-in for %r from %s: %s", username[:64], ip, reason)
         raise HTTPException(401, REFUSED)
