@@ -1,7 +1,7 @@
 // Lets the app open with no signal (a hospital basement, a dead zone): the page and its files
 // come from this cache when the network fails. Entries logged offline wait in the app's own
 // queue and are sent later. API responses are never cached here.
-const CACHE = 'nursery-v1'
+const CACHE = 'b612-v1'
 
 self.addEventListener('install', () => self.skipWaiting())
 
